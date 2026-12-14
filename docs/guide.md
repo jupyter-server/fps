@@ -106,18 +106,20 @@ RuntimeError: Cannot instantiate module 'root_module.consumer': Consumer.__init_
 
 ## A pluggable web server
 
-FPS comes with a `FastAPIModule` that publishes a `FastAPI` application. This `FastAPI` object can be shared with other modules, which can add routes to it. As part of its startup phase, `FastAPIModule` serves the `FastAPI` application with a web server. Enter the following code in a file called `server.py`:
+FPS comes with a `FastAPIModule` that publishes a `FastAPI` application. This `FastAPI` object can be shared with other modules, which can add routes to it. The `ServerModule` serves the application using Anycorn. Enter the following code in a file called `server.py`:
 
 ```py
 from fastapi import FastAPI
 from fps import Module
 from fps.web.fastapi import FastAPIModule
+from fps.web.server import ServerModule
 from pydantic import BaseModel
 
 class Main(Module):
     def __init__(self, name):
         super().__init__(name)
         self.add_module(FastAPIModule, "fastapi")
+        self.add_module(ServerModule, "server")
         self.add_module(Router, "router")
 
 class Router(Module):
@@ -142,11 +144,33 @@ And enter in the terminal:
 fps server:Main
 ```
 
-Now if you open a browser at `http://127.0.0.1:8000`, you should see:
+By default, `ServerModule` listens on `127.0.0.1:8000`. Open
+`http://127.0.0.1:8000` in your browser to see the response:
 
 ```json
 {"count":3}
 ```
+
+You can change the host, the port, or both. In this example the module is
+named `server`, so either command below starts it on `127.0.0.1:8001`.
+
+```bash
+fps server:Main --set server.port=8001
+fps server:Main --set server.bind=127.0.0.1:8001
+```
+
+Use `server.host` to change the host. You cannot combine `bind` with `host` or `port`.
+
+To listen on several addresses, pass a list to `ServerModule`. For example, on Unix
+you can listen on both TCP and a Unix-domain socket.
+
+```py
+self.add_module(ServerModule, "server", bind=["127.0.0.1:8001", "unix:fps.sock"])
+```
+
+Give each process distinct socket paths in a private directory. Anycorn can
+replace an existing socket at the same path. FPS removes its sockets when
+the server task group exits. A forced process kill can leave files behind.
 
 Note that `Router` has a `prepare` method. It is similar to the `start` method, be it is executed just before. Typically, this is used by modules like `FastAPIModule` which must give a chance to every other module to register their routes on the `FastAPI` application, before running the server in `start`, because routes cannot be added once the server has started.
 
@@ -196,6 +220,9 @@ Now we can write a `config.json` file like so:
     "modules": {
       "fastapi": {
         "type": "fps.web.fastapi:FastAPIModule"
+      },
+      "server": {
+        "type": "fps.web.server:ServerModule"
       },
       "router": {
         "type": "router:Router",
